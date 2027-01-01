@@ -4807,9 +4807,10 @@ function showResults() {
   el('resVerdict').textContent =
     gpa >= 4.5 ? v.first : gpa >= 3.5 ? v.upper : gpa >= 2.4 ? v.lower : gpa >= 1.5 ? v.third : gpa >= 1.0 ? v.pass : v.fail;
   el('resRec').textContent = 'RECORDS COLLECTED: ' + recCount() + ' of ' + ACH.length;
-  var schAmt = gpa >= 4.5 ? 100000 : gpa >= 3.5 ? 50000 : 0;
+  var schAmt = gpa >= 4.5 ? 100000 : gpa >= 3.5 ? 50000 : gpa >= 2.4 ? 20000 : 0;
+  var schTier = gpa >= 4.5 ? 'Full' : gpa >= 3.5 ? 'Partial' : 'Merit';
   carryScholarship = schAmt;
-  var schText = schAmt > 0 ? (gpa >= 4.5 ? 'Full' : 'Partial') + ' scholarship awarded: ' + money(schAmt) + ' (carries to next semester).' : 'No scholarship this semester.';
+  var schText = schAmt > 0 ? schTier + ' scholarship awarded: ' + money(schAmt) + ' (carries to next semester).' : 'No scholarship this semester.';
   el('resScholarship').textContent = schText;
   if (schAmt > 0) { state.ach.scholarship = state.day; rec('scholarship'); }
 
