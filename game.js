@@ -3661,7 +3661,27 @@ function lectureStats() {
   }
   return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
 }
-function lectureBarred() { return lectureStats().pct < 70; }
+function courseLectureStats(courseId) {
+  var req = 0, att = 0;
+  for (var d = 1; d <= state.day; d++) {
+    if (!lectureSeq(d)) continue;
+    var seq = lectureSeq(d);
+    var slots = [
+      { sl: 'am', end: 12 * 60, course: COURSES[(seq - 1) % COURSES.length] },
+      { sl: 'pm', end: 17 * 60, course: COURSES[(seq + 1) % COURSES.length] }
+    ];
+    for (var i = 0; i < slots.length; i++) {
+      if (slots[i].course.id !== courseId) continue;
+      var endMin = slots[i].end;
+      if (d < state.day || state.clock >= endMin) {
+        req++;
+        if (state.lectureLog[lectureKey(d, slots[i].sl)]) att++;
+      }
+    }
+  }
+  return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
+}
+function courseLectureBarred(courseId) { var st = courseLectureStats(courseId); return st.req > 0 && st.pct < 70; }
 function lectureMissCheck() {
   if (!lectureSeq(state.day)) return;
   var slots = [{ sl: 'am', end: 12 * 60, courseIdx: 0 }, { sl: 'pm', end: 17 * 60, courseIdx: 1 }];
@@ -3735,11 +3755,11 @@ function openBarred() {
     { label: 'Beg the chaplain', fn: function () { closeDialog(); toast(FL.barredBeg, 'warn', 6500); } }
   ]);
 }
-function openLectureBarred() {
-  var st = lectureStats();
-  openDialog('EXAMS — BARRED',
-    'Lecture attendance: <b style="color:#ef5350">' + st.pct + '%</b> (you need 70%).<br>' +
-    'You attended <b>' + st.att + '</b> of <b>' + st.req + '</b> lecture sessions. The HOD will not sign your exam card.', [
+function openLectureBarred(courseId) {
+  var st = courseLectureStats(courseId);
+  openDialog(courseName(courseId) + ' — BARRED',
+    'Lecture attendance for ' + courseName(courseId) + ': <b style="color:#ef5350">' + st.pct + '%</b> (you need 70%).<br>' +
+    'You attended <b>' + st.att + '</b> of <b>' + st.req + '</b> sessions. The HOD will not sign your exam card.', [
     { label: 'Plead with the HOD', fn: function () { closeDialog(); toast('The HOD looked at your register, sighed, and said, "Come back when you have been to class."', 'warn', 6500); } }
   ]);
 }
@@ -3931,7 +3951,7 @@ function openLectureRoom(abbr) {
       return;
     }
     if (ex === 'SDN101' && sdnBarred()) { openBarred(); return; }
-    if (lectureBarred()) { openLectureBarred(); return; }
+    if (courseLectureBarred(ex)) { openLectureBarred(ex); return; }
     openExam();
     return;
   }
