@@ -4508,7 +4508,8 @@ var ACH = [
   { id: 'chapel5', name: 'Chapel Kid', note: 'attend five chapel programmes' },
   { id: 'umbrella', name: 'Umbrella Don', note: 'buy the big blue umbrella' },
   { id: 'vigil', name: 'Night Vigil', note: 'stay awake for the pre-exam vigil' },
-  { id: 'firstclass', name: 'First Class', note: 'finish the semester at 4.5 GPA or better' }
+  { id: 'firstclass', name: 'First Class', note: 'finish the semester at 4.5 GPA or better' },
+  { id: 'scholarship', name: 'Scholarship', note: 'earn a scholarship from your grades' }
 ];
 function recCount() { var n = 0; for (var k in state.ach) if (state.ach[k]) n++; return n; }
 function rec(id, quiet) {
@@ -4701,7 +4702,52 @@ function openExam() {
     { label: 'Walk away', note: 'You\'ll be marked absent', fn: closeDialog }
   ], 'Not yet');
 }
+function studySprint(id, done) {
+  var rounds = 0, hits = 0, markerX = 0, active = false, rafId = null, finished = false;
+  function finish() {
+    if (finished) return;
+    finished = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    var bonus = hits * 4;
+    state.knowledge[id] = clamp(state.knowledge[id] + bonus, 0, 100);
+    toast('Revision: ' + hits + '/3 hits \u00b7 knowledge +' + bonus, hits >= 2 ? 'good' : null, 5000);
+    updateHUD(); save();
+    done();
+  }
+  function round() {
+    if (rounds >= 3) { finish(); return; }
+    rounds++;
+    markerX = 0; active = true;
+    openDialog('Revision \u00b7 ' + courseName(id),
+      'Round ' + rounds + ' of 3 \u2014 stop the marker in the green zone.',
+      [{ label: 'STOP', note: 'timing', fn: function () {
+          active = false;
+          if (markerX >= 40 && markerX <= 60) { hits++; toast('Hit! +4 knowledge', 'good'); }
+          else { toast('Missed the zone.', 'warn'); }
+          closeDialog();
+          setTimeout(round, 300);
+        } }], null);
+    el('dialogSub').innerHTML = 'Round ' + rounds + ' of 3 \u2014 stop the marker in the green zone.' +
+      '<div style="margin:10px 0;position:relative;height:18px;background:#222;border-radius:9px;overflow:hidden">' +
+      '<div style="position:absolute;left:40%;width:20%;height:100%;background:rgba(255,255,255,0.25)"></div>' +
+      '<div id="studyMarker" style="position:absolute;top:0;left:0;width:8px;height:100%;background:#4caf50;border-radius:4px"></div></div>';
+    function tick() {
+      if (!active) return;
+      if (el('dialog').classList.contains('hidden')) { active = false; finish(); return; }
+      markerX = (markerX + 1.2) % 100;
+      var m = document.getElementById('studyMarker');
+      if (m) m.style.left = markerX + '%';
+      rafId = requestAnimationFrame(tick);
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+  round();
+}
 function writeExam() {
+  var id = EXAM_ORDER[state.examIndex];
+  studySprint(id, function () { doWriteExam(); });
+}
+function doWriteExam() {
   var id = EXAM_ORDER[state.examIndex];
   var k = state.knowledge[id];
   /* the exam can swing 14 points either way, but the roll is a bell: two random
@@ -4757,6 +4803,9 @@ function showResults() {
   el('resVerdict').textContent =
     gpa >= 4.5 ? v.first : gpa >= 3.5 ? v.upper : gpa >= 2.4 ? v.lower : gpa >= 1.5 ? v.third : gpa >= 1.0 ? v.pass : v.fail;
   el('resRec').textContent = 'RECORDS COLLECTED: ' + recCount() + ' of ' + ACH.length;
+  var schText = gpa >= 4.5 ? 'Full scholarship awarded!' : gpa >= 3.5 ? 'Partial scholarship awarded.' : 'No scholarship this semester.';
+  el('resScholarship').textContent = schText;
+  if (gpa >= 3.5) { state.ach.scholarship = state.day; rec('scholarship'); }
 
   var rows = '';
   state.examResults.forEach(function (r) {
