@@ -102,7 +102,7 @@ var CAM = { yaw: 0, dist: 13, min: 7, max: 27, hBase: 3.0, hRate: 0.34, indoor: 
 var CAM_HOLD = 2.2;
 function camHeight(d) { return CAM.hBase + d * CAM.hRate; }
 var SAVE_KEY = 'mtulife-save-v3';
-var SAVE_VERSION = 5;      // bump when the save shape changes, and migrate in loadSave()
+var SAVE_VERSION = 6;      // bump when the save shape changes, and migrate in loadSave()
 var NEVER_CALLED = -99;   // "you have never called home" — 0 would make day 1-2 claim you called recently
 
 function buildCourseTables() {
@@ -157,7 +157,7 @@ var state = {
   hunger: 100, bladder: 100, motivation: 60, fun: 45, hygiene: 100,
   ciscoUp: true, power: 'nepa',
   gistDay: 0, plazaDay: 0, begNight: 0, homeTonight: false,
-  knowledge: {}, chapelLog: {},
+  knowledge: {}, chapelLog: {}, lectureLog: {},
   gistCount: {},
   seed: 0, hustleDay: 0, hustleCount: 0, umbrella: false, ach: {}, rainWalk: 0,
   lastCallDay: NEVER_CALLED, vigilNight: 0,
@@ -193,6 +193,7 @@ function resetState(name, shirt, college, dept, program, gender) {
   state.knowledge = {};
   COURSES.forEach(function (c) { state.knowledge[c.id] = 0; });
   state.chapelLog = {};
+  state.lectureLog = {};
   state.gistCount = {};
   state.seed = Math.floor(Math.random() * 100000) + 1;
   state.hustleDay = 0; state.hustleCount = 0;
@@ -201,6 +202,7 @@ function resetState(name, shirt, college, dept, program, gender) {
   state.visitDay = {}; state.interior = null;
   state.examIndex = 0; state.examResults = [];
   missedToasted = {};
+  missedLectureToasted = {};
   var sp = spawnPt();
   state.px = sp.x; state.pz = sp.z; state.rot = Math.PI / 2;
 }
@@ -255,6 +257,7 @@ function loadSave() {
       if (typeof state.power !== 'string') state.power = 'nepa';
       if (!state.visitDay || typeof state.visitDay !== 'object') state.visitDay = {};
       if (!state.chapelLog || typeof state.chapelLog !== 'object') state.chapelLog = {};
+      if (!state.lectureLog || typeof state.lectureLog !== 'object') state.lectureLog = {};
       if (!state.gistCount || typeof state.gistCount !== 'object') state.gistCount = {};
       /* v0.22 — old saves have no run seed, no hustle ledger and no records. The seed
          is what keeps a day's events stable across reloads, so a save from before it
@@ -3154,8 +3157,9 @@ function advanceTime(mins) {
   while (state.clock < target && guard++ < 300) {
     var ps = slotIndex();
     state.clock = Math.min(target, (Math.floor(state.clock / 60) + 1) * 60);
-    if (slotIndex() !== ps) { rollUtilities(false); maybeAmbient(); }
+    if (slotIndex() !== ps) { rollUtilities(false); maybeAmbient(); lectureMissCheck(); }
   }
+  lectureMissCheck();
   applyDrains(state.clock - t0, false);
   updateHUD(); save();
 }
@@ -3207,6 +3211,7 @@ function tickTime(dt) {
   ambientCool -= gmin;
   if (ambientCool <= 0) { maybeAmbient(); ambientCool = 9 + Math.random() * 9; }
   chapelMissCheck();
+  lectureMissCheck();
   if (state.day === TOTAL_DAYS && state.clock >= 17 * 60 && state.examIndex < EXAM_ORDER.length) endExams();
   hudCool -= dt;
   if (hudCool <= 0) { updateHUD(); hudCool = 0.15; }
@@ -3271,6 +3276,7 @@ function nextMorning(energyVal) {
   state.energy = clamp(tired ? Math.min(energyVal, 70) : energyVal, 0, 100);
   rollUtilities(true);
   reportMissedChapel();
+  reportMissedLectures();
   onNewDay();
   if (tired) toast('You slept at 1 AM after the vigil. Your eyes are heavy, but your notes are full.', 'warn', 6500);
   updateHUD(); save();
@@ -3622,6 +3628,7 @@ function chapelStats() {
   return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
 }
 var missedToasted = {};
+var missedLectureToasted = {};
 function chapelMissCheck() {
   var evs = eventsForDay(state.day);
   for (var i = 0; i < evs.length; i++) {
@@ -3633,6 +3640,44 @@ function chapelMissCheck() {
     }
   }
 }
+/* ================= Lecture attendance ================= */
+function lectureKey(day, slot) { return 'lec' + day + (slot === 'am' ? 'am' : 'pm'); }
+function currentLectureSlot() { return state.clock < 12 * 60 ? 'am' : 'pm'; }
+function lectureStats() {
+  var req = 0, att = 0;
+  for (var d = 1; d <= state.day; d++) {
+    if (!lectureSeq(d)) continue;       // rest/exam days carry no lectures
+    /* morning + afternoon, unless the day has already ended */
+    var slots = ['am', 'pm'];
+    for (var s = 0; s < slots.length; s++) {
+      var sl = slots[s];
+      /* afternoon session only counts once the morning is over */
+      var endMin = sl === 'am' ? 12 * 60 : 17 * 60;
+      if (d < state.day || state.clock >= endMin) {
+        req++;
+        if (state.lectureLog[lectureKey(d, sl)]) att++;
+      }
+    }
+  }
+  return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
+}
+function lectureBarred() { return lectureStats().pct < 70; }
+function lectureMissCheck() {
+  if (!lectureSeq(state.day)) return;
+  var slots = [{ sl: 'am', end: 12 * 60, courseIdx: 0 }, { sl: 'pm', end: 17 * 60, courseIdx: 1 }];
+  for (var i = 0; i < slots.length; i++) {
+    var sl = slots[i];
+    if (state.clock >= sl.end && !state.lectureLog[lectureKey(state.day, sl.sl)] && !missedLectureToasted[lectureKey(state.day, sl.sl)]) {
+      missedLectureToasted[lectureKey(state.day, sl.sl)] = true;
+      /* which course was that slot? */
+      var seq = lectureSeq(state.day);
+      var c = sl.sl === 'am' ? COURSES[(seq - 1) % COURSES.length] : COURSES[(seq + 1) % COURSES.length];
+      state.knowledge[c.id] = clamp((state.knowledge[c.id] || 0) - 2, 0, 100);
+      state.motivation = clamp(state.motivation - 4, 0, 100);
+      toast('You missed ' + c.name + '. The register noticed. Knowledge slipped.', 'warn', 6500);
+    }
+  }
+}
 function reportMissedChapel() {
   var evs = eventsForDay(state.day - 1);
   if (!evs.length) return;
@@ -3640,6 +3685,19 @@ function reportMissedChapel() {
   for (var i = 0; i < evs.length; i++) if (!state.chapelLog[evs[i].key]) missed.push(evs[i].name);
   if (missed.length === 1) toast('While you slept, you missed ' + missed[0] + '. Attendance: ' + chapelStats().pct + '%.', 'warn', 6500);
   else if (missed.length > 1) toast('While you slept, you missed ' + missed.join(' & ') + '. Attendance: ' + chapelStats().pct + '%.', 'warn', 7000);
+}
+function reportMissedLectures() {
+  var d = state.day - 1;
+  if (d < 1 || !lectureSeq(d)) return;
+  var missed = [];
+  var slots = ['am', 'pm'];
+  var seq = lectureSeq(d);
+  var courses = [COURSES[(seq - 1) % COURSES.length], COURSES[(seq + 1) % COURSES.length]];
+  for (var i = 0; i < slots.length; i++) {
+    if (!state.lectureLog[lectureKey(d, slots[i])]) missed.push(courses[i].id);
+  }
+  if (missed.length === 1) toast('You slept through ' + missed[0] + '. Lecture attendance: ' + lectureStats().pct + '%.', 'warn', 6000);
+  else if (missed.length > 1) toast('You slept through ' + missed.join(' & ') + '. Lecture attendance: ' + lectureStats().pct + '%.', 'warn', 6500);
 }
 function sdnBarred() { return chapelStats().pct < 70; }
 function attendCongregation() {
@@ -3675,6 +3733,14 @@ function openBarred() {
     'Chapel attendance: <b style="color:#ef5350">' + st.pct + '%</b> (you need 70%).<br>' +
     'You have attended <b>' + st.att + '</b> of <b>' + st.req + '</b> chapel days. The chaplaincy register shows no mercy.', [
     { label: 'Beg the chaplain', fn: function () { closeDialog(); toast(FL.barredBeg, 'warn', 6500); } }
+  ]);
+}
+function openLectureBarred() {
+  var st = lectureStats();
+  openDialog('EXAMS — BARRED',
+    'Lecture attendance: <b style="color:#ef5350">' + st.pct + '%</b> (you need 70%).<br>' +
+    'You attended <b>' + st.att + '</b> of <b>' + st.req + '</b> lecture sessions. The HOD will not sign your exam card.', [
+    { label: 'Plead with the HOD', fn: function () { closeDialog(); toast('The HOD looked at your register, sighed, and said, "Come back when you have been to class."', 'warn', 6500); } }
   ]);
 }
 function openChaplain() {
@@ -3865,6 +3931,7 @@ function openLectureRoom(abbr) {
       return;
     }
     if (ex === 'SDN101' && sdnBarred()) { openBarred(); return; }
+    if (lectureBarred()) { openLectureBarred(); return; }
     openExam();
     return;
   }
@@ -3899,6 +3966,7 @@ function openLectureRoom(abbr) {
                       : '+10 knowledge · −12 energy · 1½ hrs',
       fn: function () {
         closeDialog();
+        state.lectureLog[lectureKey(state.day, currentLectureSlot())] = true;
         gainKnowledge(c.id, 10);
         if (quizToday) {
           if (state.knowledge[c.id] >= 50) {
@@ -4825,8 +4893,8 @@ function dayEvents(d) {
   var seq = lectureSeq(d), idx = examIdxForDay(d);
   if (seq) {
     var am = COURSES[(seq - 1) % COURSES.length], pm = COURSES[(seq + 1) % COURSES.length];
-    out.push({ s: 8 * 60, e: 12 * 60, name: am.name, where: courseCollege(am.id), kind: 'lecture' });
-    out.push({ s: 13 * 60, e: 17 * 60, name: pm.name, where: courseCollege(pm.id), kind: 'lecture' });
+    out.push({ s: 8 * 60, e: 12 * 60, name: am.name, where: courseCollege(am.id), kind: 'lecture', key: 'lec' + d + 'am' });
+    out.push({ s: 13 * 60, e: 17 * 60, name: pm.name, where: courseCollege(pm.id), kind: 'lecture', key: 'lec' + d + 'pm' });
     if (d === LAST_LECTURE_DAY) {
       out.push({ s: VIGIL_FROM, e: VIGIL_TO, name: 'Night Vigil', where: 'Chapel', kind: 'chapel',
         note: state.vigilNight === d ? 'attended' : '' });
@@ -4856,7 +4924,8 @@ function renderTimetable() {
     for (var i = 0; i < evs.length; i++) {
       var e = evs[i], st = '';
       if (e.key) {
-        if (state.chapelLog[e.key]) st = ' <span class="st ok">attended</span>';
+        var log = (e.kind === 'lecture') ? state.lectureLog : state.chapelLog;
+        if (log[e.key]) st = ' <span class="st ok">attended</span>';
         else if (d < state.day || (d === state.day && state.clock >= e.e)) st = ' <span class="st bad">missed</span>';
       }
       html += '<div class="tt-ev ' + e.kind + '"><span class="t">' + fmtRange(e.s, e.e) + '</span>' +
