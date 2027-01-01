@@ -148,6 +148,7 @@ function makeMatric(college) {
   return yr + '/' + cc + '/' + rnd;
 }
 
+var carryScholarship = 0;
 var state = {
   phase: 'title',
   name: 'Freshman', shirt: 0, gender: 'm',
@@ -4786,9 +4787,11 @@ function showResults() {
   el('resVerdict').textContent =
     gpa >= 4.5 ? v.first : gpa >= 3.5 ? v.upper : gpa >= 2.4 ? v.lower : gpa >= 1.5 ? v.third : gpa >= 1.0 ? v.pass : v.fail;
   el('resRec').textContent = 'RECORDS COLLECTED: ' + recCount() + ' of ' + ACH.length;
-  var schText = gpa >= 4.5 ? 'Full scholarship awarded!' : gpa >= 3.5 ? 'Partial scholarship awarded.' : 'No scholarship this semester.';
+  var schAmt = gpa >= 4.5 ? 100000 : gpa >= 3.5 ? 50000 : 0;
+  carryScholarship = schAmt;
+  var schText = schAmt > 0 ? (gpa >= 4.5 ? 'Full' : 'Partial') + ' scholarship awarded: ' + money(schAmt) + ' (carries to next semester).' : 'No scholarship this semester.';
   el('resScholarship').textContent = schText;
-  if (gpa >= 3.5) { state.ach.scholarship = state.day; rec('scholarship'); }
+  if (schAmt > 0) { state.ach.scholarship = state.day; rec('scholarship'); }
 
   var rows = '';
   state.examResults.forEach(function (r) {
@@ -5133,6 +5136,7 @@ el('btnContinue').addEventListener('click', function () {
 el('btnBegin').addEventListener('click', function () {
   if (!createSel.gender || !createSel.college || !createSel.dept || !createSel.program) return;
   var name = el('nameInput').value.trim() || 'Freshman';
+  carryScholarship = 0;
   resetState(name, state.shirt, createSel.college, createSel.dept, createSel.program, createSel.gender);
   enterPlay();
 });
@@ -5140,6 +5144,7 @@ el('btnAgain').addEventListener('click', function () {
   if (!window.confirm('Start a new semester? This result and any saved progress will be cleared.')) return;
   try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
   resetState(state.name, state.shirt, state.college, state.dept, state.program, state.gender);
+  if (carryScholarship > 0) { state.money += carryScholarship; carryScholarship = 0; }
   initTitle();
 });
 
