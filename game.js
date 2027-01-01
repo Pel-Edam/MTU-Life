@@ -4863,7 +4863,7 @@ function updateHUD() {
   setBar('nFun', state.fun);
   setBar('nHygiene', state.hygiene);
 
-  var cs = el('hudCisco'), pw = el('hudPower'), ch = el('hudChapel');
+  var cs = el('hudCisco'), pw = el('hudPower'), ch = el('hudChapel'), lh = el('hudLecture');
   var rc = el('hudRec'), sf = el('hudSfx');
   if (rc) rc.textContent = 'RECORDS: ' + recCount() + '/' + ACH.length;
   if (sf) sf.textContent = 'SFX: ' + (sfxOn ? 'ON' : 'OFF');
@@ -4874,6 +4874,11 @@ function updateHUD() {
   var pct = chapelStats().pct;
   ch.textContent = 'CHAPEL: ' + pct + '%';
   ch.className = pct >= 70 ? 'ok' : 'bad';
+  if (lh) {
+    var lpct = lectureStats().pct;
+    lh.textContent = 'LECTURE: ' + lpct + '%';
+    lh.className = lpct >= 70 ? 'ok' : 'bad';
+  }
 }
 var BAR_COLORS = {
   nEnergy: ['#81c784', '#388e3c'],
