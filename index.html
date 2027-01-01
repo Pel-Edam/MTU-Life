@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>MTU Life — Student Life Sim</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  /* safe-area insets: 0 on screens without a notch or a home bar */
+  :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); }
+  html, body { width:100%; height:100%; overflow:hidden; background:#0a1628; touch-action:none;
+    overscroll-behavior:none; -webkit-user-select:none; user-select:none;
+    font-family:"Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:#fff; }
+  input { -webkit-user-select:text; user-select:text; }
+  #game { position:fixed; inset:0; }
+  #game canvas { display:block; touch-action:none; }
+
+  .overlay { position:fixed; inset:0; display:flex; align-items:center;
+    flex-direction:column; z-index:20; overflow-y:auto;
+    padding:calc(24px + var(--sat)) calc(24px + var(--sar)) calc(24px + var(--sab)) calc(24px + var(--sal));
+    touch-action:pan-y; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  /* flex spacers: content stays vertically centred when it fits, and scrolls
+     from the top when it is taller than the viewport (justify-content:center
+     would clip the overflow instead). */
+  .overlay::before, .overlay::after { content:''; flex:1 0 0; min-height:0; }
+  .overlay::after { min-height:24px; }
+  .hidden { display:none !important; }
+
+  .card { background:rgba(10,22,40,.92); border:1px solid rgba(255,214,0,.25);
+    border-radius:18px; padding:28px 34px; max-width:560px; width:100%;
+    box-shadow:0 24px 60px rgba(0,0,0,.55); backdrop-filter:blur(6px); }
+
+  .btn { display:inline-block; border:none; cursor:pointer; font-weight:800; font-size:17px;
+    background:linear-gradient(180deg,#ffd600,#f9a825); color:#1a1a1a; padding:14px 28px;
+    border-radius:12px; box-shadow:0 4px 0 #b8860b; transition:transform .08s, box-shadow .08s;
+    font-family:inherit; width:100%; margin-top:12px; }
+  .btn:hover { transform:translateY(-1px); }
+  .btn:active { transform:translateY(2px); box-shadow:0 2px 0 #b8860b; }
+  .btn.ghost { background:rgba(255,255,255,.1); box-shadow:0 4px 0 rgba(0,0,0,.35); }
+  .btn.danger { background:linear-gradient(180deg,#e53935,#b71c1c); box-shadow:0 4px 0 #7f0000; }
+
+  /* ---------- Title screen ---------- */
+  #titleScreen { background:radial-gradient(1200px 700px at 50% 30%, #1e3a5f 0%, #0a1628 55%, #050a14 100%); }
+  .logo { text-align:center; line-height:1; margin-bottom:6px; position:relative; padding-bottom:10px; }
+  .logo::after { content:''; position:absolute; left:50%; transform:translateX(-50%); bottom:0;
+    width:180px; height:6px; border-radius:3px;
+    background:repeating-linear-gradient(90deg,#ffd600 0 18px,#1a1a1a 18px 36px); }
+  .logo .mtu { font-size:26px; letter-spacing:14px; color:#ffd600; font-weight:700; margin-left:14px; }
+  .logo .life { font-size:96px; font-weight:900; letter-spacing:4px; color:#fff;
+    text-shadow:0 6px 0 #d50000, 0 14px 34px rgba(0,0,0,.6); }
+  .tagline { text-align:center; color:#ffd600; font-size:17px; margin-bottom:26px; font-weight:700; }
+  .controls-box { margin-top:22px; background:rgba(255,255,255,.08); border-radius:12px;
+    padding:12px 16px; font-size:14px; color:#dcedc8; text-align:center; }
+  .controls-box b { color:#fff; }
+  .credit { margin-top:16px; font-size:12px; color:#8bc34a; opacity:.75; text-align:center; }
+
+  /* ---------- Create screen ---------- */
+  #createScreen { background:radial-gradient(1200px 700px at 50% 30%, #1e3a5f 0%, #0a1628 55%, #050a14 100%); }
+  .create-title { font-size:34px; font-weight:900; margin-bottom:6px; text-align:center; }
+  .create-sub { color:#c8e6c9; font-size:15px; margin-bottom:20px; text-align:center; line-height:1.5; }
+  label.fl { display:block; font-size:13px; font-weight:700; color:#ffd600; margin:14px 0 6px; text-transform:uppercase; letter-spacing:1px; }
+  #nameInput { width:100%; padding:12px 14px; border-radius:10px; border:none; font-size:18px;
+    font-family:inherit; background:rgba(255,255,255,.94); color:#1b2a1b; font-weight:600; outline:3px solid transparent; }
+  #nameInput:focus { outline-color:#ffd600; }
+  #swatches { display:flex; gap:12px; }
+  .swatch { width:52px; height:52px; border-radius:50%; cursor:pointer; border:3px solid rgba(255,255,255,.25);
+    transition:transform .1s, border-color .1s; }
+  .swatch.sel { border-color:#fff; transform:scale(1.14); box-shadow:0 0 14px rgba(255,255,255,.4); }
+  .picks { display:flex; flex-wrap:wrap; gap:8px; }
+  .pick { padding:9px 14px; border-radius:10px; background:rgba(255,255,255,.08);
+    border:1px solid rgba(255,255,255,.18); cursor:pointer; font-weight:700; font-size:13.5px;
+    line-height:1.25; transition:background .12s, border-color .12s; }
+  .pick:hover { background:rgba(102,187,106,.25); }
+  .pick.sel { background:#ffd600; border-color:#1a1a1a; color:#1a1a1a; }
+  .pick small { display:block; color:#c8e6c9; font-weight:600; font-size:11px; max-width:200px; }
+  .btn:disabled { opacity:.45; cursor:not-allowed; transform:none; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:fixed; top:calc(14px + var(--sat)); left:calc(14px + var(--sal)); z-index:10; display:flex; flex-direction:column; gap:8px;
+    pointer-events:none; }
+  .chip { background:rgba(10,22,40,.88); border:1px solid rgba(255,214,0,.2); border-left:4px solid #ffd600; border-radius:12px;
+    padding:8px 14px; font-size:15px; font-weight:700; width:max-content; min-width:210px;
+    box-shadow:0 6px 18px rgba(0,0,0,.35); }
+  .chip .ok { color:#69f0ae; font-weight:800; }
+  .chip .bad { color:#ef5350; font-weight:800; }
+  .chip.hud-top { display:flex; align-items:center; gap:10px; font-size:13px; min-width:0; padding:7px 14px; }
+  .chip.hud-top .dot { width:4px; height:4px; border-radius:50%; background:rgba(255,255,255,.35); flex:none; }
+  .chip.hud-side { display:flex; align-items:center; gap:9px; font-size:11.5px; min-width:0;
+    padding:5px 12px; pointer-events:auto; }
+  .chip.hud-side .dot { width:4px; height:4px; border-radius:50%; background:rgba(255,255,255,.35); flex:none; }
+  .chip.hud-side .sbtn { color:#ffd600; font-weight:800; cursor:pointer; letter-spacing:.02em;
+    padding:2px 5px; border-radius:5px; }
+  .chip.hud-side .sbtn:hover { color:#69f0ae; background:rgba(102,187,106,.18); }
+  .chip.needs { display:grid; grid-template-columns:1fr 1fr; gap:5px 18px; padding:10px 14px; width:320px;
+    pointer-events:auto; cursor:pointer; }
+  #miniWrap { position:fixed; top:calc(14px + var(--sat)); right:calc(14px + var(--sar)); z-index:10; pointer-events:none;
+    background:rgba(10,22,40,.8); border:1px solid rgba(255,214,0,.2); border-radius:14px;
+    padding:5px; box-shadow:0 6px 18px rgba(0,0,0,.35); }
+  #minimap { display:block; width:196px; height:196px; border-radius:9px; }
+  .need { display:flex; align-items:center; gap:8px; font-size:12px; font-weight:700; color:#e8f5e9; }
+  .need > span { width:72px; flex:none; }
+  .nbar { flex:1; height:10px; background:rgba(255,255,255,.14); border-radius:6px; overflow:hidden; }
+  .nbar > div { height:100%; border-radius:6px; transition:width .4s, background .4s; }
+  .bar { height:12px; background:rgba(255,255,255,.14); border-radius:8px; overflow:hidden; margin-top:4px; }
+  .bar > div { height:100%; border-radius:8px; background:linear-gradient(90deg,#66bb6a,#43a047);
+    transition:width .4s, background .4s; width:100%; }
+  .bar > div.crit { animation:critpulse 1.15s ease-in-out infinite; }
+  @keyframes critpulse { 0%,100% { filter:none; } 50% { filter:brightness(1.6) saturate(1.25); } }
+  #objective { font-weight:600; font-size:13px; color:#ffe082; max-width:340px; line-height:1.4; text-shadow:0 1px 3px rgba(0,0,0,.8); }
+
+  /* ---------- Prompt ---------- */
+  #prompt { position:fixed; bottom:calc(96px + var(--sab)); left:50%; transform:translateX(-50%); z-index:10;
+    background:rgba(8,28,16,.9); border:1px solid #66bb6a; color:#fff; border-radius:999px;
+    padding:12px 26px; font-weight:800; font-size:17px; cursor:pointer;
+    box-shadow:0 8px 24px rgba(0,0,0,.5); animation:pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100%{ box-shadow:0 8px 24px rgba(0,0,0,.5);} 50%{ box-shadow:0 8px 24px rgba(102,187,106,.55);} }
+  #prompt .key { background:#66bb6a; color:#0b2b13; border-radius:6px; padding:2px 9px; margin-right:8px; }
+
+  /* ---------- Toasts ---------- */
+  #toasts { position:fixed; top:calc(16px + var(--sat)); left:50%; transform:translateX(-50%); z-index:30;
+    display:flex; flex-direction:column; align-items:center; gap:8px; pointer-events:none; width:min(92vw,520px); }
+  .toast { background:rgba(8,28,16,.92); border-left:4px solid #66bb6a; padding:10px 18px; border-radius:10px;
+    font-size:14.5px; font-weight:600; box-shadow:0 8px 22px rgba(0,0,0,.45);
+    animation:toastIn .3s ease-out; text-align:center; }
+  .toast.warn { border-left-color:#ffb74d; }
+  .toast.bad { border-left-color:#ef5350; }
+  @keyframes toastIn { from{ opacity:0; transform:translateY(-10px);} to{ opacity:1; transform:none;} }
+
+  /* ---------- Dialog ---------- */
+  #dialog { position:fixed; bottom:calc(36px + var(--sab)); left:calc(50% + (var(--sal) - var(--sar)) / 2);
+    transform:translateX(-50%); z-index:25;
+    background:rgba(10,22,40,.95); border:1px solid rgba(255,214,0,.22); border-radius:16px;
+    width:min(calc(100vw - 24px - var(--sal) - var(--sar)), 470px); padding:20px 22px;
+    max-height:calc(100vh - 72px - var(--sab) - var(--sat));
+    max-height:calc(100dvh - 72px - var(--sab) - var(--sat));
+    overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y; overscroll-behavior:contain;
+    box-shadow:0 20px 50px rgba(0,0,0,.6); }
+  #dialogTitle { font-size:22px; font-weight:900; }
+  #dialogSub { font-size:13.5px; color:#c8e6c9; margin:4px 0 12px; line-height:1.45; }
+  .recRow { padding:7px 10px; margin:0 0 5px; border-radius:9px; background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.1); font-size:13px; line-height:1.4; }
+  .recRow.on { background:rgba(255,213,79,.1); border-color:rgba(255,213,79,.3); }
+  .recRow .got { color:#ffd54f; font-weight:800; }
+  .recRow .lock { color:#e8f5e9; font-weight:700; }
+  .opt { display:flex; justify-content:space-between; align-items:center; gap:10px; width:100%;
+    background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.12); color:#fff;
+    border-radius:10px; padding:12px 16px; font-size:15.5px; font-weight:700; cursor:pointer;
+    margin-top:8px; font-family:inherit; text-align:left; transition:background .12s; }
+  .opt:hover { background:rgba(102,187,106,.22); }
+  .opt .cost { font-size:12.5px; color:#ffe082; white-space:nowrap; font-weight:700; }
+  .opt:disabled { opacity:.4; cursor:not-allowed; }
+
+  /* ---------- Report card ---------- */
+  #card { position:fixed; top:50%; right:calc(16px + var(--sar)); transform:translateY(-50%); z-index:22;
+    background:rgba(10,22,40,.95); border:1px solid rgba(255,214,0,.22); border-radius:16px;
+    padding:20px 24px; width:min(92vw, 320px); max-width:calc(100vw - 32px - var(--sal) - var(--sar));
+    box-shadow:0 20px 50px rgba(0,0,0,.6); }
+  #card h3 { font-size:18px; margin-bottom:12px; }
+  .course-row { margin-bottom:10px; }
+  .course-row .cr-top { display:flex; justify-content:space-between; font-size:13.5px; font-weight:700; }
+  .course-row .cr-top span:last-child { color:#ffe082; }
+  #card .gpa { margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,.15);
+    font-size:14px; font-weight:700; color:#c8e6c9; }
+  #card .gpa b { color:#fff; font-size:18px; }
+  #card .hint { margin-top:10px; font-size:11.5px; color:#a5d6a7; text-align:center; }
+
+  /* ---------- Student ID card ---------- */
+  #idCard { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:23;
+    width:min(92vw,360px); background:linear-gradient(180deg,#1e3a5f,#0a1628);
+    border:1px solid rgba(255,214,0,.22); border-radius:16px; overflow:hidden;
+    box-shadow:0 22px 55px rgba(0,0,0,.6); cursor:pointer; }
+  #idCard .id-head { background:linear-gradient(180deg,#0a1628,#1e3a5f); padding:14px 18px 18px; text-align:center;
+    border-bottom:6px solid; border-image:repeating-linear-gradient(90deg,#ffd600 0 18px,#1a1a1a 18px 36px) 1; }
+  #idCard .id-uni { font-size:14px; font-weight:900; letter-spacing:2px; color:#ffd600; }
+  #idCard .id-tag { font-size:10.5px; font-weight:700; letter-spacing:3px; color:#c8e6c9; margin-top:2px; }
+  #idCard .id-body { padding:16px 18px 18px; }
+  #idCard .id-photo { width:64px; height:78px; border-radius:8px; margin:0 auto 12px;
+    background:repeating-linear-gradient(45deg,#1e3a5f,#1e3a5f 8px,#ffd600 8px,#ffd600 16px);
+    border:2px solid rgba(255,214,0,.35); display:flex; align-items:center; justify-content:center;
+    font-size:30px; color:#ffd600; }
+  #idCard .id-row { display:flex; justify-content:space-between; align-items:baseline; gap:12px;
+    padding:7px 0; border-bottom:1px solid rgba(255,214,0,.12); }
+  #idCard .id-row:last-child { border-bottom:none; }
+  #idCard .id-k { font-size:11.5px; font-weight:700; color:#ffd600; text-transform:uppercase; letter-spacing:1px; }
+  #idCard .id-v { font-size:15px; font-weight:800; color:#fff; text-align:right; }
+  #idCard .id-matric { font-family:ui-monospace,Consolas,monospace; color:#ffd600; font-size:16px; letter-spacing:1px; }
+  #idCard .id-foot { text-align:center; font-size:11px; color:#c8e6c9; padding:8px 0 12px; }
+
+  /* ---------- Timetable ---------- */
+  #timetable { position:fixed; inset:0; z-index:24; display:flex; align-items:center; justify-content:center;
+    padding:calc(18px + var(--sat)) calc(18px + var(--sar)) calc(18px + var(--sab)) calc(18px + var(--sal));
+    background:rgba(4,18,10,.62); }
+  .tt-card { background:rgba(10,22,40,.97); border:1px solid rgba(255,214,0,.22); border-radius:18px;
+    width:min(100%,640px); display:flex; flex-direction:column; overflow:hidden;
+    max-height:calc(100vh - 36px - var(--sab) - var(--sat));
+    max-height:calc(100dvh - 36px - var(--sab) - var(--sat));
+    box-shadow:0 24px 60px rgba(0,0,0,.6); }
+  .tt-head { padding:15px 20px 12px; border-bottom:1px solid rgba(255,255,255,.14); flex:none; }
+  .tt-head h3 { font-size:20px; font-weight:900; }
+  .tt-sub { font-size:12.5px; color:#a5d6a7; margin-top:4px; line-height:1.45; }
+  .tt-sub b { color:#fff; }
+  #ttBody { flex:1 1 auto; min-height:0; overflow-y:auto; padding:4px 18px 10px;
+    touch-action:pan-y; -webkit-overflow-scrolling:touch; }
+  .tt-foot { padding:9px 20px 10px; border-top:1px solid rgba(255,255,255,.14); text-align:center;
+    font-size:12px; color:#a5d6a7; flex:none; }
+  .tt-foot .k { color:#ffe082; font-weight:800; }
+  #ttClose { flex:none; width:auto; display:block; margin:0 auto 16px; padding:10px 26px; font-size:14px; }
+  .tt-day { padding:9px 8px; border-bottom:1px solid rgba(255,255,255,.1); }
+  .tt-day:last-child { border-bottom:none; }
+  .tt-day.past { opacity:.5; }
+  .tt-day.today { background:rgba(102,187,106,.13); border:1px solid rgba(102,187,106,.45); border-radius:12px; }
+  .tt-day h4 { font-size:13.5px; font-weight:900; color:#e8f5e9; display:flex; align-items:center; gap:8px; }
+  .tt-day h4 em { font-style:normal; font-size:10.5px; font-weight:800; letter-spacing:1px; color:#a5d6a7;
+    text-transform:uppercase; }
+  .tt-tag { font-size:9.5px; font-weight:900; letter-spacing:1px; background:#ffb300; color:#3e2723;
+    border-radius:6px; padding:2px 7px; }
+  .tt-ev { display:grid; grid-template-columns:112px 1fr auto; gap:10px; align-items:baseline;
+    font-size:12.5px; margin-top:6px; }
+  .tt-ev .t { color:#ffe082; font-weight:700; white-space:nowrap; }
+  .tt-ev .n { color:#e8f5e9; font-weight:600; line-height:1.3; }
+  .tt-ev .w { font-size:11px; color:#a5d6a7; font-weight:700; text-align:right; white-space:nowrap; }
+  .tt-ev.chapel .n { color:#80cbc4; }
+  .tt-ev.exam .n { color:#ffcc80; }
+  .tt-ev.free .n { color:#7f9c86; font-style:italic; }
+  .tt-ev .st { font-size:10px; font-weight:900; letter-spacing:.5px; }
+  .tt-ev .st.ok { color:#69f0ae; }
+  .tt-ev .st.bad { color:#ef5350; }
+
+  /* ---------- Pause tag ---------- */
+  #pauseTag { position:fixed; top:calc(14px + var(--sat)); left:50%; transform:translateX(-50%); z-index:35;
+    background:rgba(10,22,40,0.88); border:1.5px solid rgba(255,214,0,0.35); border-radius:999px;
+    padding:8px 20px; text-align:center; pointer-events:none; }
+  #pauseTag b { font-size:13px; font-weight:900; letter-spacing:2px; color:#ffe082; }
+  #pauseTag span { display:block; font-size:11px; color:#a5d6a7; margin-top:1px; }
+
+  /* ---------- Results ---------- */
+  #resultsScreen { background:radial-gradient(1200px 700px at 50% 30%, #1e3a5f 0%, #0a1628 55%, #050a14 100%); z-index:40; }
+  .res-title { font-size:40px; font-weight:900; text-align:center; }
+  .res-gpa { text-align:center; margin:8px 0 2px; }
+  .res-gpa .num { font-size:64px; font-weight:900; color:#ffe082; text-shadow:0 4px 0 #7f5c00; }
+  .res-class { text-align:center; font-size:19px; font-weight:800; color:#c8e6c9; margin-bottom:14px; }
+  table.res { width:100%; border-collapse:collapse; font-size:15px; }
+  table.res td, table.res th { padding:9px 8px; border-bottom:1px solid rgba(255,255,255,.12); text-align:left; }
+  table.res th { color:#a5d6a7; font-size:12px; text-transform:uppercase; letter-spacing:1px; }
+  table.res td.r, table.res th.r { text-align:right; }
+  .gr-A { color:#69f0ae; font-weight:900; } .gr-B { color:#a5d6a7; font-weight:900; }
+  .gr-C { color:#ffe082; font-weight:900; } .gr-D { color:#ffb74d; font-weight:900; }
+  .gr-E { color:#ff8a65; font-weight:900; } .gr-F { color:#ef5350; font-weight:900; }
+  .verdict { margin-top:16px; background:rgba(255,255,255,.08); border-radius:12px; padding:14px 16px;
+    font-size:15px; line-height:1.5; color:#e8f5e9; text-align:center; }
+  .res-rec { margin-top:10px; font-size:12.5px; font-weight:700; color:#ffd54f; text-align:center;
+    letter-spacing:.03em; }
+
+  /* ---------- Virtual joystick ---------- */
+  #joyBase { position:fixed; width:110px; height:110px; border-radius:50%; z-index:15;
+    background:rgba(255,255,255,.10); border:2px solid rgba(255,255,255,.25);
+    display:none; pointer-events:none; transform:translate(-50%,-50%); }
+  #joyKnob { position:fixed; width:52px; height:52px; border-radius:50%; z-index:16;
+    background:rgba(102,187,106,.65); border:2px solid rgba(255,255,255,.5);
+    display:none; pointer-events:none; transform:translate(-50%,-50%); }
+
+  /* ---------- Touch controls (touch devices only) ---------- */
+  body:not(.touch) #joyHint, body:not(.touch) #actBtn, body:not(.touch) #runBtn,
+  body:not(.touch) #cardBtn, body:not(.touch) #ttBtn, body:not(.touch) #recBtn { display:none !important; }
+  .touch-only { display:none; }
+  body.touch .touch-only { display:block; }
+  body.touch .kbd-only { display:none; }
+  #joyHint { position:fixed; left:calc(76px + var(--sal)); bottom:calc(84px + var(--sab)); width:116px; height:116px; border-radius:50%;
+    border:2px dashed rgba(255,255,255,.22); z-index:14; pointer-events:none; }
+  #joyHint.off { display:none; }
+  #actBtn { position:fixed; right:calc(20px + var(--sar)); bottom:calc(76px + var(--sab)); z-index:15; width:92px; height:92px; border-radius:50%;
+    border:2px solid rgba(255,255,255,.3); background:rgba(8,28,16,.7); color:#e8f5e9;
+    font-family:inherit; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:1px; touch-action:none; padding:0 8px; box-shadow:0 6px 18px rgba(0,0,0,.45); }
+  #actBtn b { font-size:24px; color:#66bb6a; line-height:1; }
+  #actBtn span { font-size:10.5px; font-weight:700; line-height:1.15; text-align:center;
+    max-height:26px; overflow:hidden; }
+  #actBtn.ready { background:rgba(46,125,50,.92); border-color:#fff; color:#fff;
+    box-shadow:0 0 20px rgba(102,187,106,.55); }
+  #actBtn.ready b { color:#fff; }
+  #runBtn, #recBtn { position:fixed; right:calc(122px + var(--sar)); z-index:15; width:66px; height:42px; border-radius:12px;
+    border:2px solid rgba(255,255,255,.25); background:rgba(8,28,16,.6); color:#cfd8cf;
+    font-family:inherit; font-weight:800; touch-action:none; }
+  #runBtn { bottom:calc(34px + var(--sab)); font-size:12.5px; letter-spacing:1px; }
+  #runBtn.on { background:rgba(249,168,37,.92); border-color:#fff; color:#3e2723; }
+  #recBtn { bottom:calc(84px + var(--sab)); font-size:9.5px; letter-spacing:.5px; }
+  #cardBtn { position:fixed; right:calc(20px + var(--sar)); bottom:calc(20px + var(--sab)); z-index:15; width:92px; height:42px; border-radius:12px;
+    border:2px solid rgba(255,255,255,.25); background:rgba(8,28,16,.6); color:#cfd8cf;
+    font-family:inherit; font-size:11.5px; font-weight:800; letter-spacing:.5px; touch-action:none; }
+  #ttBtn { position:fixed; right:calc(200px + var(--sar)); bottom:calc(20px + var(--sab)); z-index:15; width:96px; height:42px; border-radius:12px;
+    border:2px solid rgba(255,255,255,.25); background:rgba(8,28,16,.6); color:#cfd8cf;
+    font-family:inherit; font-size:10px; font-weight:800; letter-spacing:.5px; touch-action:none; }
+
+  /* ---------- Small screens ---------- */
+  @media (max-width:540px), (max-height:520px) {
+    .logo .life { font-size:62px; letter-spacing:2px; }
+    .logo .mtu { font-size:19px; letter-spacing:9px; margin-left:9px; }
+    .tagline { font-size:14px; margin-bottom:18px; }
+    .card { padding:20px 18px; border-radius:14px; }
+    .create-title { font-size:26px; }
+    .chip { min-width:0; font-size:13px; padding:7px 11px; }
+    .chip.needs { width:min(320px, 86vw); grid-template-columns:1fr; gap:4px 0; }
+    #hud { top:calc(10px + var(--sat)); left:calc(10px + var(--sal)); gap:6px; }
+    /* needs chip narrows so the minimap can share the top strip on phones */
+    .chip.needs { width:min(300px, 58vw); }
+    .chip.hud-side { font-size:10.5px; padding:4px 10px; gap:7px; }
+    #miniWrap { top:calc(10px + var(--sat)); right:calc(10px + var(--sar)); padding:4px; border-radius:11px; }
+    #minimap { width:96px; height:96px; border-radius:7px; }
+    #objective { max-width:270px; font-size:12px; }
+    #prompt { bottom:calc(184px + var(--sab)); font-size:15px; padding:10px 20px; }
+    #dialog { bottom:calc(18px + var(--sab)); padding:16px 16px 18px;
+      max-height:calc(100vh - 36px - var(--sab) - var(--sat));
+      max-height:calc(100dvh - 36px - var(--sab) - var(--sat)); }
+    /* the guide moves to the left corner so it never runs under RECORDS */
+    #joyHint { left:calc(8px + var(--sal)); bottom:calc(76px + var(--sab)); width:80px; height:80px; }
+    #dialogTitle { font-size:19px; }
+    .opt { font-size:14.5px; padding:13px 14px; }
+    #ttBtn { right:calc(194px + var(--sar)); width:84px; }
+    .tt-card { width:100%; }
+    .tt-head { padding:12px 14px 10px; }
+    .tt-head h3 { font-size:17px; }
+    #ttBody { padding:2px 10px 8px; }
+    .tt-day { padding:8px 6px; }
+    .tt-ev { grid-template-columns:86px 1fr auto; gap:7px; font-size:11.5px; }
+    .tt-ev .w { font-size:10px; }
+  }
+
+  /* landscape phones: no free corner for the joystick guide */
+  @media (max-height:420px) {
+    #joyHint { display:none; }
+  }
+
+  #fatal { position:fixed; inset:0; z-index:99; display:none; align-items:center; justify-content:center;
+    background:#0a1628; text-align:center; padding:30px; font-size:16px; line-height:1.6; }
+</style>
+</head>
+<body>
+  <div id="game"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="chip hud-top">
+      <span id="hudDay">Day 1 · Mon · 6:00 AM · Morning</span>
+      <span class="dot"></span>
+      <span id="hudCisco" class="ok">CISCO: UP</span>
+      <span id="hudPower" class="ok">LIGHT: NEPA</span>
+      <span id="hudChapel" class="ok">CHAPEL: 100%</span>
+      <span class="dot"></span>
+      <span id="hudMoney">₦8,000</span>
+    </div>
+    <div class="chip hud-side" id="sideChip">
+      <span class="sbtn" id="hudRec" title="Open your records (R)">RECORDS: 0/13</span>
+      <span class="dot"></span>
+      <span class="sbtn" id="hudSfx" title="Sound on / off (M)">SFX: ON</span>
+    </div>
+    <div class="chip needs" id="needsChip" title="Tap for your Student ID">
+      <div class="need"><span>Energy</span><div class="nbar"><div id="nEnergy"></div></div></div>
+      <div class="need"><span>Hunger</span><div class="nbar"><div id="nHunger"></div></div></div>
+      <div class="need"><span>Bladder</span><div class="nbar"><div id="nBladder"></div></div></div>
+      <div class="need"><span>Motivation</span><div class="nbar"><div id="nMotivation"></div></div></div>
+      <div class="need"><span>Fun</span><div class="nbar"><div id="nFun"></div></div></div>
+      <div class="need"><span>Hygiene</span><div class="nbar"><div id="nHygiene"></div></div></div>
+    </div>
+    <div id="objective">Objective</div>
+  </div>
+
+  <div id="miniWrap" class="hidden"><canvas id="minimap"></canvas></div>
+
+  <button id="prompt" class="hidden"><span class="key">E</span><span id="promptText">Enter</span></button>
+  <div id="toasts"></div>
+
+  <!-- Dialog -->
+  <div id="dialog" class="hidden">
+    <div id="dialogTitle"></div>
+    <div id="dialogSub"></div>
+    <div id="dialogOptions"></div>
+  </div>
+
+  <!-- Report card -->
+  <div id="card" class="hidden">
+    <h3>Report Card</h3>
+    <div id="cardBody"></div>
+    <div class="gpa">Projected CGPA: <b id="cardGPA">0.00</b> <span id="cardClass"></span></div>
+    <div class="hint">Press Tab to close</div>
+  </div>
+
+  <!-- Student ID -->
+  <div id="idCard" class="hidden" title="Tap to close">
+    <div class="id-head">
+      <div class="id-uni">MOUNTAIN TOP UNIVERSITY</div>
+      <div class="id-tag">STUDENT ID</div>
+    </div>
+    <div class="id-body">
+      <div class="id-photo" id="idPhoto">M</div>
+      <div class="id-row"><div class="id-k">Name</div><div class="id-v" id="idName">—</div></div>
+      <div class="id-row"><div class="id-k">Matric No.</div><div class="id-v id-matric" id="idMatric">—</div></div>
+      <div class="id-row"><div class="id-k">Programme</div><div class="id-v" id="idProg">—</div></div>
+      <div class="id-row"><div class="id-k">Hostel</div><div class="id-v" id="idHostel">—</div></div>
+    </div>
+    <div class="id-foot">Tap anywhere to close</div>
+  </div>
+
+  <!-- Timetable -->
+  <div id="timetable" class="hidden">
+    <div class="tt-card">
+      <div class="tt-head">
+        <h3>Semester Timetable</h3>
+        <div class="tt-sub" id="ttSub"></div>
+      </div>
+      <div id="ttBody"></div>
+      <div class="tt-foot">Devotion 6–7 AM (Mon–Sat) · Lectures 8–12 &amp; 1–5 · Sunday = chapel &amp; rest
+        &nbsp;·&nbsp; NEH gate (girls) closes 9:15 PM
+        &nbsp;·&nbsp; Past midnight, only sleep starts tomorrow
+        &nbsp;·&nbsp; <span class="k">T</span> or Esc to close</div>
+      <button class="btn ghost" id="ttClose">Close timetable</button>
+    </div>
+  </div>
+
+  <!-- Auto-pause tag -->
+  <div id="pauseTag" class="hidden">
+    <b>PAUSED</b>
+    <span>Time is frozen while you are away — click the game to resume</span>
+  </div>
+
+  <!-- Title -->
+  <div id="titleScreen" class="overlay">
+    <div class="logo"><div class="mtu">M T U</div><div class="life">LIFE</div></div>
+    <div class="tagline">One semester. One CGPA. And chapel attendance dey count o.</div>
+    <div class="card" style="max-width:400px">
+      <button class="btn" id="btnNew">New Semester</button>
+      <button class="btn ghost hidden" id="btnContinue">Continue Semester</button>
+      <div class="controls-box">
+        <span class="kbd-only"><b>WASD / Arrows</b> move &nbsp;·&nbsp; <b>Shift</b> run &nbsp;·&nbsp; <b>E</b> act<br>
+          <b>Right-drag</b> or <b>, / .</b> turn the camera &nbsp;·&nbsp; <b>Wheel</b> zoom &nbsp;·&nbsp; <b>0</b> snap behind you &nbsp;·&nbsp; walk and the view trails you<br>
+          <b>Tab</b> report card &nbsp;·&nbsp; <b>T</b> timetable &nbsp;·&nbsp; <b>R</b> records &nbsp;·&nbsp; <b>M</b> sound on/off &nbsp;·&nbsp; Tap the needs box for your student ID</span>
+        <span class="touch-only"><b>Drag</b> the left side to walk &nbsp;·&nbsp; <b>Drag</b> the right side to turn the view<br>
+          <b>ACT</b> to enter &amp; talk &nbsp;·&nbsp; <b>RUN</b> to sprint &nbsp;·&nbsp; <b>TIMETABLE</b> for the day's plan<br>
+          Needs box for your ID &nbsp;·&nbsp; Tap RECORDS / SFX in the HUD &nbsp;·&nbsp; Walk up to any student to gist</span>
+      </div>
+    </div>
+    <div class="credit">A fan-made Nigerian university life sim · v0.23</div>
+  </div>
+
+  <!-- Character creation -->
+  <div id="createScreen" class="overlay hidden">
+    <div class="card" style="max-width:430px">
+      <div class="create-title">You got admission!</div>
+      <div class="create-sub">You're a fresher at Mountain Top University. You left Lagos at dawn with one bag, your mum's last warning, and <b>₦8,000</b>.<br>
+        10 lecture days, then exams. Eat, gist, play sports, attend class — and don't joke with chapel. Devotion is 6 AM sharp, below 70% attendance bars you from SDN 101, and Sunday is chapel and rest.<br>
+        Boys live in <b>NDH</b>. Girls live in <b>NEH</b> with their own taps, and that gate bolts at <b>9:15 PM</b>. Lagos is an hour down the expressway — on some days a bus to a party parks outside the Main Gate.</div>
+      <label class="fl">Your name</label>
+      <input id="nameInput" maxlength="16" placeholder="e.g. Chuka" autocomplete="off">
+      <label class="fl">Gender</label>
+      <div id="pickGender" class="picks"></div>
+      <label class="fl">College</label>
+      <div id="pickCollege" class="picks"></div>
+      <div id="rowDept">
+        <label class="fl">Department</label>
+        <div id="pickDept" class="picks"></div>
+      </div>
+      <div id="rowProg">
+        <label class="fl">Programme</label>
+        <div id="pickProg" class="picks"></div>
+      </div>
+      <div id="pickSummary" class="create-sub" style="margin:12px 0 0; text-align:left; font-weight:700; color:#ffe082;"></div>
+      <label class="fl">Shirt colour</label>
+      <div id="swatches"></div>
+      <button class="btn" id="btnBegin" disabled>Begin Semester</button>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="resultsScreen" class="overlay hidden">
+    <div class="card" style="max-width:520px">
+      <div class="res-title">Semester Result</div>
+      <div class="res-gpa"><span class="num" id="resGPA">0.00</span><div style="font-size:13px;color:#a5d6a7">CUMULATIVE GPA (5.0 scale)</div></div>
+      <div class="res-class" id="resClass"></div>
+      <table class="res">
+        <thead><tr><th>Course</th><th class="r">Score</th><th class="r">Grade</th></tr></thead>
+        <tbody id="resRows"></tbody>
+      </table>
+      <div class="verdict" id="resVerdict"></div>
+      <div class="res-rec" id="resRec"></div>
+      <button class="btn" id="btnAgain">Play Again</button>
+    </div>
+  </div>
+
+  <div id="joyBase"></div><div id="joyKnob"></div>
+  <div id="joyHint"></div>
+  <button id="actBtn"><b>E</b><span id="actLabel">Act</span></button>
+  <button id="runBtn">RUN</button>
+  <button id="cardBtn">RESULTS</button>
+  <button id="ttBtn">TIMETABLE</button>
+  <button id="recBtn">RECORDS</button>
+  <div id="fatal"></div>
+
+  <script src="libs/three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

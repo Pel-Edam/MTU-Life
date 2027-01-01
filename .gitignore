@@ -1,0 +1,6 @@
+# Local Netlify folder
+.netlify
+
+# Build output and test screenshots
+deploy/
+.test-shots/
