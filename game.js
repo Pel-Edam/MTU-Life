@@ -1927,6 +1927,7 @@ function setupTouch() {
   function tap(el2, fn) {
     el2.addEventListener('pointerdown', function (e) {
       e.preventDefault();
+      sfx('click');
       if (state.phase === 'play' && !ui.dialog) fn();
     });
   }
@@ -1974,6 +1975,7 @@ function movePlayer(dt) {
       lastStep = step;
       if (!state.interior) {
         puffDust(state.px - Math.sin(state.rot) * 0.34, state.pz - Math.cos(state.rot) * 0.34);
+        sfx('foot');
         if (isRaining() && !state.umbrella) {
           state.rainWalk++;
           if (state.rainWalk >= 30) rec('rainwalk');
@@ -4453,6 +4455,7 @@ function rumble(dur, vol, cutoff) {
 }
 var SFX = {
   click: [[430, 0.05, 'square', 0.03, 0]],
+  foot: [[160, 0.05, 'sine', 0.025, 0]],
   good: [[523, 0.07, 'triangle', 0.05, 0], [784, 0.11, 'triangle', 0.05, 0.07]],
   warn: [[330, 0.09, 'sine', 0.04, 0]],
   bad: [[240, 0.26, 'sawtooth', 0.05, 0], [170, 0.3, 'sawtooth', 0.04, 0.1]],
@@ -4460,12 +4463,29 @@ var SFX = {
   rec: [[523, 0.09, 'triangle', 0.05, 0], [659, 0.09, 'triangle', 0.05, 0.09],
         [784, 0.09, 'triangle', 0.05, 0.18], [1046, 0.22, 'triangle', 0.05, 0.27]]
 };
+var ambSrc = null, ambGain = null;
+function startAmbient() {
+  var c = audioCtx(); if (!c || !sfxOn || ambSrc) return;
+  var len = Math.floor(c.sampleRate * 3);
+  var buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+  var last = 0;
+  for (var i = 0; i < len; i++) { last = (last + (Math.random() * 2 - 1) * 0.02) * 0.995; d[i] = last; }
+  ambSrc = c.createBufferSource(); ambSrc.buffer = buf; ambSrc.loop = true;
+  var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+  ambGain = c.createGain(); ambGain.gain.value = 0.35;
+  ambSrc.connect(lp); lp.connect(ambGain); ambGain.connect(c.destination);
+  ambSrc.start();
+}
+function stopAmbient() {
+  if (ambSrc) { try { ambSrc.stop(); } catch (e) {} try { ambSrc.disconnect(); } catch (e) {} ambSrc = null; ambGain = null; }
+}
 function sfx(name) {
   if (!sfxOn) return;
   var c = audioCtx(); if (!c) return;
   /* the context is created suspended until the browser has seen a click, so the
      first sound of the session is what wakes it up rather than a wasted blip */
-  if (c.state === 'suspended') { try { c.resume(); } catch (e) {} return; }
+  if (c.state === 'suspended') { try { c.resume().then(function () { startAmbient(); }); } catch (e) {} return; }
+  startAmbient();
   if (name === 'thunder') { rumble(1.2, 0.2, 320); return; }
   var seq = SFX[name]; if (!seq) return;
   for (var i = 0; i < seq.length; i++) tone(seq[i][0], seq[i][1], seq[i][2], seq[i][3], seq[i][4]);
@@ -4474,8 +4494,8 @@ function toggleSfx() {
   sfxOn = !sfxOn;
   try { localStorage.setItem('mtulife-sfx', sfxOn ? 'on' : 'off'); } catch (e) {}
   updateHUD();
-  if (sfxOn) { audioCtx(); sfx('click'); toast('Sound on.', 'good'); }
-  else toast('Sound off.', null);
+  if (sfxOn) { audioCtx(); startAmbient(); sfx('click'); toast('Sound on.', 'good'); }
+  else { stopAmbient(); toast('Sound off.', null); }
 }
 
 /* ---- Records: small things worth doing for their own sake ---- */
