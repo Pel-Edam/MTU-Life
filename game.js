@@ -102,7 +102,7 @@ var CAM = { yaw: 0, dist: 13, min: 7, max: 27, hBase: 3.0, hRate: 0.34, indoor: 
 var CAM_HOLD = 2.2;
 function camHeight(d) { return CAM.hBase + d * CAM.hRate; }
 var SAVE_KEY = 'mtulife-save-v3';
-var SAVE_VERSION = 6;      // bump when the save shape changes, and migrate in loadSave()
+var SAVE_VERSION = 7;      // bump when the save shape changes, and migrate in loadSave()
 var NEVER_CALLED = -99;   // "you have never called home" — 0 would make day 1-2 claim you called recently
 
 function buildCourseTables() {
@@ -157,7 +157,7 @@ var state = {
   hunger: 100, bladder: 100, motivation: 60, fun: 45, hygiene: 100,
   ciscoUp: true, power: 'nepa',
   gistDay: 0, plazaDay: 0, begNight: 0, homeTonight: false,
-  knowledge: {}, chapelLog: {}, lectureLog: {},
+  knowledge: {}, chapelLog: {}, lectureLog: {}, missedLectureToasted: {},
   gistCount: {},
   seed: 0, hustleDay: 0, hustleCount: 0, umbrella: false, ach: {}, rainWalk: 0,
   lastCallDay: NEVER_CALLED, vigilNight: 0,
@@ -194,6 +194,7 @@ function resetState(name, shirt, college, dept, program, gender) {
   COURSES.forEach(function (c) { state.knowledge[c.id] = 0; });
   state.chapelLog = {};
   state.lectureLog = {};
+  state.missedLectureToasted = {};
   state.gistCount = {};
   state.seed = Math.floor(Math.random() * 100000) + 1;
   state.hustleDay = 0; state.hustleCount = 0;
@@ -202,7 +203,6 @@ function resetState(name, shirt, college, dept, program, gender) {
   state.visitDay = {}; state.interior = null;
   state.examIndex = 0; state.examResults = [];
   missedToasted = {};
-  missedLectureToasted = {};
   var sp = spawnPt();
   state.px = sp.x; state.pz = sp.z; state.rot = Math.PI / 2;
 }
@@ -258,6 +258,7 @@ function loadSave() {
       if (!state.visitDay || typeof state.visitDay !== 'object') state.visitDay = {};
       if (!state.chapelLog || typeof state.chapelLog !== 'object') state.chapelLog = {};
       if (!state.lectureLog || typeof state.lectureLog !== 'object') state.lectureLog = {};
+      if (!state.missedLectureToasted || typeof state.missedLectureToasted !== 'object') state.missedLectureToasted = {};
       if (!state.gistCount || typeof state.gistCount !== 'object') state.gistCount = {};
       /* v0.22 — old saves have no run seed, no hustle ledger and no records. The seed
          is what keeps a day's events stable across reloads, so a save from before it
@@ -3628,7 +3629,6 @@ function chapelStats() {
   return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
 }
 var missedToasted = {};
-var missedLectureToasted = {};
 function chapelMissCheck() {
   var evs = eventsForDay(state.day);
   for (var i = 0; i < evs.length; i++) {
@@ -3687,8 +3687,8 @@ function lectureMissCheck() {
   var slots = [{ sl: 'am', end: 12 * 60, courseIdx: 0 }, { sl: 'pm', end: 17 * 60, courseIdx: 1 }];
   for (var i = 0; i < slots.length; i++) {
     var sl = slots[i];
-    if (state.clock >= sl.end && !state.lectureLog[lectureKey(state.day, sl.sl)] && !missedLectureToasted[lectureKey(state.day, sl.sl)]) {
-      missedLectureToasted[lectureKey(state.day, sl.sl)] = true;
+    if (state.clock >= sl.end && !state.lectureLog[lectureKey(state.day, sl.sl)] && !state.missedLectureToasted[lectureKey(state.day, sl.sl)]) {
+      state.missedLectureToasted[lectureKey(state.day, sl.sl)] = true;
       /* which course was that slot? */
       var seq = lectureSeq(state.day);
       var c = sl.sl === 'am' ? COURSES[(seq - 1) % COURSES.length] : COURSES[(seq + 1) % COURSES.length];
