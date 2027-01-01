@@ -3643,25 +3643,8 @@ function chapelMissCheck() {
 /* ================= Lecture attendance ================= */
 function lectureKey(day, slot) { return 'lec' + day + (slot === 'am' ? 'am' : 'pm'); }
 function currentLectureSlot() { return state.clock < 12 * 60 ? 'am' : 'pm'; }
-function lectureStats() {
-  var req = 0, att = 0;
-  for (var d = 1; d <= state.day; d++) {
-    if (!lectureSeq(d)) continue;       // rest/exam days carry no lectures
-    /* morning + afternoon, unless the day has already ended */
-    var slots = ['am', 'pm'];
-    for (var s = 0; s < slots.length; s++) {
-      var sl = slots[s];
-      /* afternoon session only counts once the morning is over */
-      var endMin = sl === 'am' ? 12 * 60 : 17 * 60;
-      if (d < state.day || state.clock >= endMin) {
-        req++;
-        if (state.lectureLog[lectureKey(d, sl)]) att++;
-      }
-    }
-  }
-  return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
-}
-function courseLectureStats(courseId) {
+/* courseId optional: omit for overall attendance */
+function lectureStats(courseId) {
   var req = 0, att = 0;
   for (var d = 1; d <= state.day; d++) {
     if (!lectureSeq(d)) continue;
@@ -3671,9 +3654,8 @@ function courseLectureStats(courseId) {
       { sl: 'pm', end: 17 * 60, course: COURSES[(seq + 1) % COURSES.length] }
     ];
     for (var i = 0; i < slots.length; i++) {
-      if (slots[i].course.id !== courseId) continue;
-      var endMin = slots[i].end;
-      if (d < state.day || state.clock >= endMin) {
+      if (courseId && slots[i].course.id !== courseId) continue;
+      if (d < state.day || state.clock >= slots[i].end) {
         req++;
         if (state.lectureLog[lectureKey(d, slots[i].sl)]) att++;
       }
@@ -3681,20 +3663,21 @@ function courseLectureStats(courseId) {
   }
   return { req: req, att: att, pct: req ? Math.round(att / req * 100) : 100 };
 }
-function courseLectureBarred(courseId) { var st = courseLectureStats(courseId); return st.req > 0 && st.pct < 70; }
+function courseLectureBarred(courseId) { var st = lectureStats(courseId); return st.req > 0 && st.pct < 70; }
 function lectureMissCheck() {
   if (!lectureSeq(state.day)) return;
-  var slots = [{ sl: 'am', end: 12 * 60, courseIdx: 0 }, { sl: 'pm', end: 17 * 60, courseIdx: 1 }];
+  var seq = lectureSeq(state.day);
+  var slots = [
+    { sl: 'am', end: 12 * 60, course: COURSES[(seq - 1) % COURSES.length] },
+    { sl: 'pm', end: 17 * 60, course: COURSES[(seq + 1) % COURSES.length] }
+  ];
   for (var i = 0; i < slots.length; i++) {
     var sl = slots[i];
     if (state.clock >= sl.end && !state.lectureLog[lectureKey(state.day, sl.sl)] && !state.missedLectureToasted[lectureKey(state.day, sl.sl)]) {
       state.missedLectureToasted[lectureKey(state.day, sl.sl)] = true;
-      /* which course was that slot? */
-      var seq = lectureSeq(state.day);
-      var c = sl.sl === 'am' ? COURSES[(seq - 1) % COURSES.length] : COURSES[(seq + 1) % COURSES.length];
-      state.knowledge[c.id] = clamp((state.knowledge[c.id] || 0) - 2, 0, 100);
+      state.knowledge[sl.course.id] = clamp((state.knowledge[sl.course.id] || 0) - 2, 0, 100);
       state.motivation = clamp(state.motivation - 4, 0, 100);
-      toast('You missed ' + c.name + '. The register noticed. Knowledge slipped.', 'warn', 6500);
+      toast('You missed ' + sl.course.name + '. The register noticed. Knowledge slipped.', 'warn', 6500);
     }
   }
 }
@@ -3756,7 +3739,7 @@ function openBarred() {
   ]);
 }
 function openLectureBarred(courseId) {
-  var st = courseLectureStats(courseId);
+  var st = lectureStats(courseId);
   openDialog(courseName(courseId) + ' — BARRED',
     'Lecture attendance for ' + courseName(courseId) + ': <b style="color:#ef5350">' + st.pct + '%</b> (you need 70%).<br>' +
     'You attended <b>' + st.att + '</b> of <b>' + st.req + '</b> sessions. The HOD will not sign your exam card.', [
